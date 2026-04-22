@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Автобус в Слободу: Выбор Режима</title>
+    <style>
+        body { margin: 0; background: #111; font-family: 'Arial', sans-serif; overflow: hidden; color: white; text-align: center; touch-action: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; background: #333; border-left: 15px solid #555; border-right: 15px solid #555; max-width: 500px; margin: 0 auto; overflow: hidden; transition: all 1s; }
+        
+        .road-line { position: absolute; width: 8px; height: 60px; background: rgba(255,255,255,0.3); left: 50%; margin-left: -4px; }
+        
+        #bus { position: absolute; width: 60px; height: 110px; background: #f1c40f; border-radius: 8px; bottom: 120px; left: 50%; z-index: 10; border: 3px solid #2c3e50; box-shadow: 0 10px 20px rgba(0,0,0,0.4); margin-left: -30px; }
+        #bus::before { content: "СЛОБОДА"; font-size: 10px; color: black; display: block; margin-top: 6px; font-weight: bold; }
+        .window { width: 44px; height: 22px; background: #add8e6; margin: 10px auto; border: 2px solid #333; border-radius: 3px; }
+        
+        .obstacle { position: absolute; width: 55px; height: 55px; z-index: 15; border-radius: 50%; margin-left: -27px; background: #ff69b4; border: 4px solid white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; }
+        .station { position: absolute; width: 100px; height: 160px; background: #2c3e50; border: 4px solid #bdc3c7; right: 0; z-index: 4; border-radius: 12px 0 0 12px; }
+        
+        .house { position: absolute; width: 80px; height: 80px; background: #8b4513; border: 3px solid #5d2e0a; z-index: 1; }
+        .house::after { content: ''; position: absolute; top: -40px; left: -10px; border-left: 43px solid transparent; border-right: 43px solid transparent; border-bottom: 40px solid #a52a2a; }
+        .win-h { width: 20px; height: 20px; background: #f1c40f; margin: 25px auto; border: 2px solid #333; }
+
+        #stop-progress { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 240px; height: 30px; background: #000; border: 3px solid #fff; display: none; z-index: 100; border-radius: 15px; overflow: hidden; }
+        #stop-bar { width: 0%; height: 100%; background: #2ecc71; }
+        
+        #ui { position: absolute; top: 20px; left: 20px; z-index: 20; text-align: left; background: rgba(0,0,0,0.7); padding: 10px; border-radius: 10px; border: 1px solid #777; pointer-events: none; }
+        #controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: space-around; z-index: 20; max-width: 500px; }
+        .btn { padding: 30px; background: rgba(255,255,255,0.2); border: 2px solid white; border-radius: 50%; color: white; cursor: pointer; user-select: none; min-width: 70px; font-size: 24px; }
+        
+        /* Меню выбора режима */
+        #menu, #victory { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200; }
+        .menu-btn { padding: 20px 40px; margin: 10px; font-size: 20px; cursor: pointer; background: #f1c40f; border: none; border-radius: 10px; font-weight: bold; width: 250px; }
+        .menu-btn:hover { background: #d4ac0d; }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <h1 style="color: #f1c40f;">СЛОБОДА ТРАНС</h1>
+    <p>Выберите режим поездки:</p>
+    <button class="menu-btn" onclick="startGame('mission')">МАРАФОН (5000м)</button>
+    <button class="menu-btn" onclick="startGame('infinite')">БЕСКОНЕЧНЫЙ РЕЙС</button>
+</div>
+
+<div id="victory" style="display:none;">
+    <h1 id="vic-title" style="color: #f1c40f;">ПРИЕХАЛИ!</h1>
+    <p id="vic-msg" style="font-size: 20px;"></p>
+    <button class="menu-btn" onclick="location.reload()">В МЕНЮ</button>
+</div>
+
+<div id="game-container">
+    <div id="ui">
+        <div id="biome-name" style="color: #3498db; font-weight: bold;">Дворы</div>
+        <div id="score-display">Путь: <span id="score">0</span> / 5000м</div>
+        <div id="msg" style="color: #f39c12; font-size: 12px; margin-top: 5px; height: 15px;"></div>
+    </div>
+    <div id="stop-progress"><div id="stop-bar"></div></div>
+    <div id="bus"><div class="window"></div><div class="window"></div></div>
+    <div id="controls">
+        <div class="btn" onpointerdown="targetX = 25" onpointerup="targetX = 50">◀</div>
+        <div class="btn" onpointerdown="targetX = 75" onpointerup="targetX = 50">▶</div>
+    </div>
+</div>
+
+<script>
+    const container = document.getElementById('game-container');
+    const bus = document.getElementById('bus');
+    const scoreEl = document.getElementById('score');
+    const biomeEl = document.getElementById('biome-name');
+    const msgEl = document.getElementById('msg');
+    const stopProgress = document.getElementById('stop-progress');
+    const stopBar = document.getElementById('stop-bar');
+    
+    let busPosX = 50, targetX = 50, velocity = 0, score = 0;
+    let gameActive = false, isStopping = false, gameMode = 'mission';
+    let speedMultiplier = 1;
+
+    const biomes = [
+        { limit: 1000, name: "Городские дворы", bg: "#333", border: "#555" },
+        { limit: 2000, name: "Трасса через лес", bg: "#2d3436", border: "#2ecc71" },
+        { limit: 3000, name: "Мост", bg: "#34495e", border: "#3498db" },
+        { limit: 4000, name: "Поля", bg: "#3d3d3d", border: "#f1c40f" },
+        { limit: Infinity, name: "Дорога в бесконечность", bg: "#4e3b31", border: "#8b4513" }
+    ];
+
+    function startGame(mode) {
+        gameMode = mode;
+        gameActive = true;
+        document.getElementById('menu').style.display = 'none';
+        if(mode === 'infinite') {
+            document.getElementById('score-display').innerHTML = 'Путь: <span id="score">0</span>м';
+            biomeEl.innerText = "Бесконечная трасса";
+        }
+    }
+
+    function update() {
+        if(!gameActive || isStopping) return;
+
+        let diff = targetX - busPosX;
+        velocity += diff * 0.05;
+        velocity *= 0.75;
+        busPosX += velocity;
+        
+        if(busPosX < 15) busPosX = 15;
+        if(busPosX > 85) busPosX = 85;
+
+        bus.style.left = busPosX + '%';
+        bus.style.transform = `rotate(${velocity * 2}deg)`;
+
+        score += Math.floor(2 * speedMultiplier);
+        document.getElementById('score').innerText = score;
+
+        // Логика режимов
+        if(gameMode === 'mission') {
+            let cur = biomes.find(b => score < b.limit);
+            biomeEl.innerText = cur.name;
+            container.style.backgroundColor = cur.bg;
+            container.style.borderColor = cur.border;
+
+            if(score >= 5000) {
+                winGame("Вы доехали до Слободы!");
+            }
+        } else {
+            // В бесконечном режиме меняем биомы по кругу и растет скорость
+            speedMultiplier = 1 + (score / 10000);
+            let biomeIdx = Math.floor(score / 2000) % (biomes.length - 1);
+            container.style.backgroundColor = biomes[biomeIdx].bg;
+            container.style.borderColor = biomes[biomeIdx].border;
+        }
+        
+        if(score % 1200 === 0) createStation();
+    }
+
+    function winGame(text) {
+        gameActive = false;
+        document.getElementById('victory').style.display = 'flex';
+        document.getElementById('vic-msg').innerText = text;
+    }
+
+    function createObstacle() {
+        if(!gameActive || isStopping) return;
+        const obs = document.createElement('div');
+        obs.className = 'obstacle';
+        obs.innerText = "МАМА";
+        obs.style.left = (Math.random() > 0.5 ? 25 : 75) + '%';
+        obs.style.top = '-100px';
+        container.appendChild(obs);
+
+        let m = setInterval(() => {
+            if(!isStopping) {
+                let t = parseInt(obs.style.top);
+                if(t > window.innerHeight) { clearInterval(m); obs.remove(); }
+                else {
+                    obs.style.top = (t + (8 * speedMultiplier)) + 'px';
+                    let bR = bus.getBoundingClientRect(), oR = obs.getBoundingClientRect();
+                    if(bR.left < oR.right && bR.right > oR.left && bR.top < oR.bottom && bR.bottom > oR.top) {
+                        gameActive = false;
+                        alert("МАМА БУДЕТ ПРОТИВ! Проехали: " + score + "м");
+                        location.reload();
+                    }
+                }
+            }
+        }, 20);
+    }
+
+    function createStation() {
+        if(!gameActive) return;
+        const st = document.createElement('div');
+        st.className = 'station';
+        st.style.top = '-200px';
+        container.appendChild(st);
+        let m = setInterval(() => {
+            if(!isStopping) {
+                let t = parseInt(st.style.top);
+                if(t > window.innerHeight) { clearInterval(m); st.remove(); }
+                else {
+                    st.style.top = (t + (5 * speedMultiplier)) + 'px';
+                    let bR = bus.getBoundingClientRect(), sR = st.getBoundingClientRect();
+                    if(busPosX > 65 && bR.top < sR.bottom && bR.bottom > sR.top) {
+                        isStopping = true;
+                        stopProgress.style.display = 'block';
+                        let p = 0;
+                        let pI = setInterval(() => {
+                            p += 2;
+                            stopBar.style.width = p + '%';
+                            if(p >= 100) { clearInterval(pI); isStopping = false; stopProgress.style.display = 'none'; st.remove(); clearInterval(m); }
+                        }, 40);
+                    }
+                }
+            }
+        }, 20);
+    }
+
+    function createHouse() {
+        if(!gameActive || isStopping) return;
+        if(gameMode === 'mission' && score < 4000) return;
+        const h = document.createElement('div');
+        h.className = 'house';
+        h.innerHTML = '<div class="win-h"></div>';
+        h.style[Math.random() > 0.5 ? 'left' : 'right'] = '-120px';
+        h.style.top = '-150px';
+        container.appendChild(h);
+        let m = setInterval(() => {
+            if(!isStopping) {
+                let t = parseInt(h.style.top);
+                if(t > window.innerHeight) { clearInterval(m); h.remove(); }
+                else h.style.top = (t + (10 * speedMultiplier)) + 'px';
+            }
+        }, 20);
+    }
+
+    setInterval(update, 30);
+    setInterval(createObstacle, 4000);
+    setInterval(createHouse, 1500);
+
+    setInterval(() => {
+        if(isStopping || !gameActive) return;
+        const l = document.createElement('div');
+        l.className = 'road-line';
+        l.style.top = '-60px';
+        container.appendChild(l);
+        let m = setInterval(() => {
+            if(!isStopping) {
+                let t = parseInt(l.style.top);
+                if(t > window.innerHeight) { clearInterval(m); l.remove(); }
+                else l.style.top = (t + (10 * speedMultiplier)) + 'px';
+            }
+        }, 20);
+    }, 200);
+</script>
+</body>
+</html>
